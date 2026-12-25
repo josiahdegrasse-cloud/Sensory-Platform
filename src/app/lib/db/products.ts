@@ -123,14 +123,25 @@ export async function updateProduct(
   if (updates.sourceImportBatchId !== undefined) patch.source_import_batch_id = updates.sourceImportBatchId;
   if (updates.sourceSampleId !== undefined) patch.source_sample_id = updates.sourceSampleId;
 
-  const { data, error } = await supabase
-    .from('products')
-    .update(patch as Tables['products']['Update'])
-    .eq('id', id)
-    .select()
-    .single();
+  const request = supabase.from('products').update(patch).eq('id', id);
+  // A stale setup tab must not replace a serving order after launch.
+  if (updates.samples?.[0]?.design) request.eq('status', 'draft');
+  const { data, error } = await request.select().single();
   if (error) throw dbError(error);
   return toProduct(data);
+}
+
+// Run all existing launch triggers in one statement. A failed eligibility or
+// declaration check rolls back activation of the entire tasting set.
+export async function activateTastingSet(ids: string[], group: string) {
+  const { data, error } = await supabase.from('products')
+    .update({ status: 'active' })
+    .eq('status', 'draft')
+    .eq('samples->0->design->>group', group)
+    .in('id', ids)
+    .select('id');
+  if (error) throw dbError(error);
+  if (data.length !== ids.length) throw new Error('The tasting set changed. Refresh and check all assignments before tasting.');
 }
 
 export async function updateProductAssignments(

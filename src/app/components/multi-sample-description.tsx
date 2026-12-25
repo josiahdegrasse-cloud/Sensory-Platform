@@ -7,7 +7,10 @@ import { fetchProduct } from '../lib/database';
 import { useMemo, useState, useEffect } from 'react';
 import { AlertCircle, CheckCircle2, Clock, Layers, Target, Lock } from 'lucide-react';
 import { Alert, AlertDescription } from './ui/alert';
-import { getBlindStudyCategoryLabel, getBlindStudyDisplayName, getPanelistSampleOrder } from '../lib/blind-study';
+import { getBlindStudyCategoryLabel, getBlindStudyDisplayName } from '../lib/blind-study';
+import { triangleSamples } from '../lib/serving-order';
+import { isPanelistAssignedToProduct } from '../lib/assignments';
+import { DEFAULT_SURVEY_SECTIONS, SURVEY_SECTION_LABELS } from '../lib/survey-sections';
 import { useScrollToTop } from '../lib/use-scroll-to-top';
 
 export function MultiSampleDescription() {
@@ -24,10 +27,10 @@ export function MultiSampleDescription() {
   }, [productId]);
 
   const orderedSamples = useMemo(() => {
-    if (!product?.isMultiSample || !product.samples) return [];
-    if (!product.blinded) return product.samples;
-    return getPanelistSampleOrder(product.id, user?.id ?? user?.panelistId ?? '', product.samples);
-  }, [product, user?.id, user?.panelistId]);
+    if (!product) return [];
+    if (user?.role === 'panelist' && (product.status !== 'active' || !isPanelistAssignedToProduct(product, user.id))) return [];
+    return triangleSamples(product, user?.role === 'admin' ? product.assignedPanelistIds?.[0] ?? '' : user?.id ?? '');
+  }, [product, user?.id, user?.role]);
 
   if (loading) return <div className="max-w-4xl mx-auto p-8 text-slate-500">Loading…</div>;
 
@@ -42,12 +45,12 @@ export function MultiSampleDescription() {
     );
   }
 
-  if (!product.isMultiSample || !product.samples) {
+  if (!orderedSamples.length) {
     return (
       <div className="max-w-4xl mx-auto">
         <Alert variant="destructive">
           <AlertCircle className="size-4" />
-          <AlertDescription>This is not a multi-sample survey</AlertDescription>
+          <AlertDescription>Unable to confirm three assigned sample codes. Check with your study team before tasting.</AlertDescription>
         </Alert>
       </div>
     );
@@ -152,10 +155,7 @@ export function MultiSampleDescription() {
                   Evaluate each sample individually using the same questionnaire:
                 </p>
                 <ul className="text-sm text-slate-700 mt-2 ml-4 list-disc space-y-1">
-                  <li>Flavor & Aroma Attributes (CATA)</li>
-                  <li>Intensity Ratings</li>
-                  <li>Hedonic Scores (Overall Liking)</li>
-                  <li>Emotional Response</li>
+                  {(product.surveySections ?? DEFAULT_SURVEY_SECTIONS).map(section => <li key={section}>{SURVEY_SECTION_LABELS[section]}</li>)}
                 </ul>
               </div>
             </div>

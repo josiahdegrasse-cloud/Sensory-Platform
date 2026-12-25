@@ -10,6 +10,7 @@ import { Alert, AlertDescription } from './ui/alert';
 import { Link } from 'react-router';
 import { isPanelistAssignedToProduct } from '../lib/assignments';
 import { getBlindStudyCategoryLabel, getBlindStudyDisplayName } from '../lib/blind-study';
+import { orderedTasks, triangleSamples } from '../lib/serving-order';
 import { taskSummary } from '../lib/panelist-box-workflow';
 import { firstResponseTimestamp, responseRepeatWindow } from '../lib/response-repeat-window';
 
@@ -29,8 +30,9 @@ export function PanelistDashboard() {
 
   const assignedProducts = products.filter(product => isPanelistAssignedToProduct(product, userId));
   const completedProductIds = new Set(userResponses.map(r => r.productId));
-  const availableProducts = assignedProducts.filter(p => !completedProductIds.has(p.id) && p.status !== 'completed');
-  const completedProductsList = assignedProducts.filter(p => completedProductIds.has(p.id));
+  const {ordered, positions} = orderedTasks(assignedProducts, userId, completedProductIds);
+  const availableProducts = ordered.filter(p => !completedProductIds.has(p.id) && p.status !== 'completed');
+  const completedProductsList = ordered.filter(p => completedProductIds.has(p.id));
 
   const completedConceptIds = new Set(conceptSurveysVisible ? conceptResponses.map(r => r.conceptTestId) : []);
   const availableConceptTests = conceptSurveysVisible ? conceptTests.filter(t => !completedConceptIds.has(t.id)) : [];
@@ -78,7 +80,7 @@ export function PanelistDashboard() {
         </Card>
       )}
 
-      {availableProducts.length > 0 && (
+      {!loading && !fetchError && availableProducts.length > 0 && (
         <section aria-labelledby="tasting-box-heading">
           <div className="mb-3 flex items-end justify-between gap-4">
           <h2 id="tasting-box-heading" className="flex items-center gap-2 text-lg font-bold text-slate-900">
@@ -89,18 +91,23 @@ export function PanelistDashboard() {
           </div>
           <ol className="overflow-hidden rounded-lg border border-slate-200 bg-white divide-y divide-slate-200">
             {availableProducts.map((product, index) => {
-              const summary = taskSummary(product);
+              const serving = positions.get(product.id);
+              const samples = product.isMultiSample ? triangleSamples(product, userId) : undefined;
+              const blocked = serving?.blocked || (samples && !samples.length ? 'Check the sample codes with your researcher.' : '');
+              const summary = taskSummary(samples ? {...product, samples} : product);
               return (
               <li key={product.id} className="p-4 sm:p-5">
                 <div className="flex items-start gap-3">
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-sm font-bold text-white">{index + 1}</span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2"><h3 className="font-bold text-slate-950">{summary.label}</h3>{product.blinded && <Badge variant="outline" className="border-slate-300 text-xs text-slate-700">Coded</Badge>}</div>
-                    <p className="mt-1 text-sm font-semibold text-slate-700">Find: {summary.sampleCue}</p>
+                    <p className="mt-1 text-sm font-semibold text-slate-700">{serving?.position ? 'Sample ' + serving.position + ' of ' + serving.codes.length + ' · Find ' + serving.codes[serving.position - 1]
+                      : samples?.length ? 'Score in order · ' + samples.map(s => s.code).join(' → ') : 'Find: ' + summary.sampleCue}</p>
                     <p className="mt-1 text-xs leading-5 text-slate-500">{summary.taskType} · {summary.estimate}{product.isMultiSample && product.samples?.length ? ' · Keep all coded servings together' : ''}</p>
                   </div>
                 </div>
-                <Button asChild className={`mt-4 h-11 w-full ${index === 0 ? 'bg-slate-900 hover:bg-slate-800' : 'bg-white text-slate-800 border border-slate-300 hover:bg-slate-50'}`}><Link to={summary.route}>{product.isMultiSample ? <Layers className="size-4" /> : <ClipboardList className="size-4" />}{index === 0 ? 'Start this task' : `Open task ${index + 1}`}</Link></Button>
+                {blocked ? <p className="mt-3 rounded-md bg-slate-50 p-3 text-sm text-slate-600">{blocked}</p> :
+                <Button asChild className={`mt-4 h-11 w-full ${index === 0 ? 'bg-slate-900 hover:bg-slate-800' : 'bg-white text-slate-800 border border-slate-300 hover:bg-slate-50'}`}><Link to={summary.route}>{product.isMultiSample ? <Layers className="size-4" /> : <ClipboardList className="size-4" />}{index === 0 ? 'Start this task' : `Open task ${index + 1}`}</Link></Button>}
               </li>
               );
             })}
@@ -178,7 +185,7 @@ export function PanelistDashboard() {
               const response = userResponses.find(r => r.productId === product.id && r.runNumber === 1)
                 ?? userResponses.find(r => r.productId === product.id);
               const repeatWindow = responseRepeatWindow(firstSubmittedAt, nowMs);
-              const canAddRun = !product.isMultiSample && product.status !== 'completed' && repeatWindow?.isOpen;
+              const canAddRun = !positions.get(product.id)?.blocked && !product.isMultiSample && product.status !== 'completed' && repeatWindow?.isOpen;
               const displayName = getBlindStudyDisplayName(product);
               const categoryLabel = getBlindStudyCategoryLabel(product);
               return (
@@ -249,7 +256,7 @@ export function PanelistDashboard() {
                     ) : (
                       <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
                         <p className="text-sm font-medium text-slate-900"><CheckCircle2 className="size-4 inline mr-1" />Survey locked</p>
-                        <p className="text-xs text-slate-700 mt-1">The 30-minute window for adding another run has ended.</p>
+                        <p className="text-xs text-slate-700 mt-1">{positions.get(product.id)?.blocked ?? 'The 30-minute window for adding another run has ended.'}</p>
                       </div>
                     )}
                   </CardContent>

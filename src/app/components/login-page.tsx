@@ -367,17 +367,12 @@ export function LoginPage({ onSignup, branding }: Props) {
               )}
 
               <div className="mt-7 border-t border-slate-200/70 pt-6 text-center">
-                {onSignup ? (
-                  <button
-                    type="button"
-                    onClick={onSignup}
-                    className="tenant-auth-link rounded-md text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]/20"
-                  >
-                    Joining a panel?{' '}
-                    <span className="font-semibold underline underline-offset-2">Create account</span>
+                <p className="text-sm font-semibold text-slate-900">Joining a tasting panel?</p>
+                <p className="mt-1 text-sm leading-6 text-slate-600">Open your email invitation or <a href="/join" className="tenant-auth-link font-semibold underline underline-offset-2">enter your box code</a>.</p>
+                {onSignup && (
+                  <button type="button" onClick={onSignup} className="tenant-auth-link mt-3 text-sm font-semibold underline underline-offset-2">
+                    Request company workspace access
                   </button>
-                ) : (
-                  <p className="text-sm leading-6 text-slate-700">Panelist access is managed by the workspace admin.</p>
                 )}
                 <div className="mt-5 flex items-center justify-center gap-3 text-xs font-medium text-slate-500">
                   <a href="/privacy" className="tenant-auth-link rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]/20">Privacy</a>

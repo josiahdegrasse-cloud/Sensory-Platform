@@ -3,12 +3,26 @@ interface RangeScaleTicksProps {
   max: number;
   step?: number;
   className?: string;
+  onSelect?: (value: number) => void;
+  selected?: number;
+  label?: string;
 }
 
-export function RangeScaleTicks({ min, max, step = 1, className = '' }: RangeScaleTicksProps) {
+export function RangeScaleTicks({ min, max, step = 1, className = '', onSelect, selected, label }: RangeScaleTicksProps) {
   const values: number[] = [];
   for (let value = min; value <= max; value += step) values.push(value);
 
+  if (onSelect) return (
+    <div className="mt-1 flex justify-between" role="group" aria-label={label}>
+      {values.map(value => (
+        <button key={value} type="button" onClick={() => onSelect(value)}
+          aria-label={label + ' ' + value} aria-pressed={selected === value}
+          className="min-h-8 min-w-6 rounded text-xs font-medium tabular-nums text-slate-700 hover:bg-slate-100 aria-pressed:bg-slate-900 aria-pressed:text-white">
+          {value}
+        </button>
+      ))}
+    </div>
+  );
   return (
     <div
       aria-hidden="true"

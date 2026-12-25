@@ -215,15 +215,15 @@ function KitInsertCard({ kit, product, instructions, assignedTasks, verifiedAlle
             <ol className="mt-2 space-y-2 text-sm leading-5 text-slate-700">
               <li><strong className="text-slate-900">1.</strong> Keep everything sealed and stored exactly as labelled.</li>
               <li><strong className="text-slate-900">2.</strong> On a phone, scan the QR code. On a laptop or tablet, sign in normally and open your task inbox.</li>
-              <li><strong className="text-slate-900">3.</strong> Match each task to its item code, then complete one task at a time.</li>
+              <li><strong className="text-slate-900">3.</strong> Follow the serving order in your online task inbox. Match each code before tasting.</li>
             </ol>
           </div>
           <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-            <h3 className="text-sm font-bold text-slate-900">Tasks assigned from this box</h3>
+            <h3 className="text-sm font-bold text-slate-900">Box contents · Follow the order online</h3>
             <ul className="mt-2 space-y-1 text-sm leading-5 text-slate-700">
-              {assignedTasks.map((task, index) => (
+              {assignedTasks.map(task => (
                 <li key={task.id}>
-                  {index + 1}. <strong className="text-slate-900">{task.label}</strong> — {task.sampleCue} · {task.estimate}
+                  • <strong className="text-slate-900">{task.label}</strong> — {task.sampleCue} · {task.estimate}
                 </li>
               ))}
             </ul>

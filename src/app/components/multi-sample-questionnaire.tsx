@@ -13,7 +13,9 @@ import { Alert, AlertDescription } from './ui/alert';
 import { Badge } from './ui/badge';
 import { AttributeTooltip } from './attribute-tooltip';
 import { RangeScaleTicks } from './range-scale-ticks';
-import { getBlindStudyCategoryLabel, getBlindStudyDisplayName, getPanelistSampleOrder } from '../lib/blind-study';
+import { getBlindStudyCategoryLabel, getBlindStudyDisplayName } from '../lib/blind-study';
+import { triangleSamples } from '../lib/serving-order';
+import { isPanelistAssignedToProduct } from '../lib/assignments';
 import { useScrollToTop } from '../lib/use-scroll-to-top';
 import { queryClient } from '../lib/query-client';
 import { queryKeys } from '../lib/hooks';
@@ -39,12 +41,6 @@ function optionalSliderFill(value: number | undefined, color: string): React.CSS
 }
 
 type Step = 'intro' | 'sample' | 'cleanse' | 'discrimination' | 'confirmation' | 'submitted';
-
-const DEFAULT_MULTI_SAMPLES = [
-  { id: '1', code: '341', label: 'Sample 1' },
-  { id: '2', code: '872', label: 'Sample 2' },
-  { id: '3', code: '529', label: 'Sample 3' },
-];
 
 interface SampleResponse {
   sampleId: string;
@@ -94,10 +90,10 @@ export function MultiSampleQuestionnaire() {
   const [alreadyCompleted, setAlreadyCompleted] = useState(false);
 
   const samples = useMemo(() => {
-    if (!product?.samples?.length) return DEFAULT_MULTI_SAMPLES;
-    if (!product.blinded) return product.samples;
-    return getPanelistSampleOrder(product.id, user?.id ?? user?.panelistId ?? '', product.samples);
-  }, [product, user?.id, user?.panelistId]);
+    if (!product) return [];
+    if (user?.role === 'panelist' && (product.status !== 'active' || !isPanelistAssignedToProduct(product, user.id))) return [];
+    return triangleSamples(product, user?.role === 'admin' ? product.assignedPanelistIds?.[0] ?? '' : user?.id ?? '');
+  }, [product, user?.id, user?.role]);
   
   // Responses for each sample
   const [sampleResponses, setSampleResponses] = useState<SampleResponse[]>([]);
@@ -258,7 +254,7 @@ export function MultiSampleQuestionnaire() {
   };
 
   const handleFinalSubmit = async () => {
-    if (!user?.id || !productId) return;
+    if (!user?.id || !productId || isSubmitting || sampleResponses.length !== samples.length || !samples.some(s => s.code === differentSample)) return;
     setIsSubmitting(true);
     setSubmitError('');
     if (user.role !== 'panelist') {
@@ -320,7 +316,8 @@ export function MultiSampleQuestionnaire() {
     return <PanelistTaskUnavailable message={completionCheckError} onRetry={() => window.location.reload()} onBack={() => navigate('/panelist')} />;
   }
 
-  if (!product) {
+  if (!product || !samples.length || !samples[currentSampleIndex] ||
+      sampleResponses.some((answer, i) => answer.sampleCode !== samples[i]?.code || answer.sampleId !== samples[i]?.id)) {
     return <PanelistTaskUnavailable message={productError || 'This tasting task is not available. Return to your task list or contact the study team.'} onBack={() => navigate('/panelist')} />;
   }
 
@@ -381,7 +378,7 @@ export function MultiSampleQuestionnaire() {
           </CardHeader>
           <CardContent className="pt-6 space-y-4">
             <div>
-              <h3 className="font-bold text-slate-900 mb-2">Instructions:</h3>
+              <h3 className="mb-2 font-bold text-slate-900">Score in order · {samples.map(s => s.code).join(' → ')}</h3>
               <ol className="list-decimal list-inside space-y-2 text-slate-700">
                 <li>You will evaluate <strong>3 coded servings</strong> sequentially</li>
                 <li>Each sample is identified only by a unique <strong>3-digit code</strong></li>
@@ -447,7 +444,7 @@ export function MultiSampleQuestionnaire() {
             <div className="flex items-center justify-between gap-3 mb-2">
               <div>
                 <h3 className="font-bold text-slate-900">Evaluating Sample: <span className="text-slate-900">{currentSample.code}</span></h3>
-                <p className="text-sm text-slate-700">{currentSampleIndex + 1} of {samples.length} samples completed</p>
+                <p className="text-sm text-slate-700">Serving {currentSampleIndex + 1} of {samples.length}</p>
               </div>
               <div className="flex size-14 flex-shrink-0 items-center justify-center rounded-full bg-slate-900 text-lg font-bold text-white sm:size-16 sm:text-xl">
                 {currentSample.code}
@@ -531,7 +528,7 @@ export function MultiSampleQuestionnaire() {
                     aria-valuetext={value === undefined ? `${attr}: not answered` : `${attr}: ${value} out of 9`}
                     className="w-full h-2 rounded-lg appearance-none cursor-pointer accent-slate-700"
                   />
-                  <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} />
+                  <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} label={attr} selected={value} onSelect={score => handleIntensityChange(attr, score)} />
                   <div className="flex justify-between text-xs text-slate-500">
                     <span>Not present</span>
                     <span>Moderate</span>
@@ -578,7 +575,7 @@ export function MultiSampleQuestionnaire() {
                     aria-valuetext={value === undefined ? `${aspect}: not answered` : `${aspect}: ${value} out of 9`}
                     className="w-full h-2 rounded-lg appearance-none cursor-pointer accent-slate-700"
                   />
-                  <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} />
+                  <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} label={aspect} selected={value} onSelect={score => setHedonicScores(prev => ({ ...prev, [aspect]: score }))} />
                   <div className="flex justify-between text-xs text-slate-500">
                     <span>Dislike extremely</span>
                     <span>Neither</span>
@@ -630,7 +627,7 @@ export function MultiSampleQuestionnaire() {
                         aria-valuetext={value === undefined ? `${emotion}: not answered` : `${emotion}: ${value} out of 9`}
                         className="w-full h-1.5 rounded-lg appearance-none cursor-pointer accent-emerald-600"
                       />
-                      <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} />
+                      <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} label={emotion} selected={value} onSelect={score => handleEmotionChange(emotion, score)} />
                     </div>;
                   })}
                 </div>
@@ -665,7 +662,7 @@ export function MultiSampleQuestionnaire() {
                         aria-valuetext={value === undefined ? `${emotion}: not answered` : `${emotion}: ${value} out of 9`}
                         className="w-full h-1.5 rounded-lg appearance-none cursor-pointer accent-rose-600"
                       />
-                      <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} />
+                      <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} label={emotion} selected={value} onSelect={score => handleEmotionChange(emotion, score)} />
                     </div>;
                   })}
                 </div>

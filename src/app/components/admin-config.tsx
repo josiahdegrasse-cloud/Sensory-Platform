@@ -56,6 +56,8 @@ import { generateBlindCode, isValidBlindCode, withBlindSampleCodes } from '../li
 import { WorkflowPageHeader } from './workflow-page-header';
 import { PanelistInviteForm } from './panelist-invite-form';
 import { PanelistDirectory } from './panelist-directory';
+import { ServingPlan } from './serving-plan';
+import { designOf, makeDesign, servingCode, withTriangleDesign, type OrderMethod } from '../lib/serving-order';
 import { ImportedSurveyBatchConfiguration } from './imported-survey-batch-configuration';
 import { DEFAULT_SURVEY_SECTIONS, toggleSurveySection, type SurveySection } from '../lib/survey-sections';
 import { deleteConceptStudy } from '../lib/db/study-deletion';
@@ -185,6 +187,9 @@ export function AdminConfig({
   const [batchSurveySetupId, setBatchSurveySetupId] = useState<string | null>(() => searchParams.get('batchSurveySetup'));
   const [customAttributes, setCustomAttributes] = useState<string[]>([]);
   const [surveySections, setSurveySections] = useState<SurveySection[]>(DEFAULT_SURVEY_SECTIONS);
+  const [orderMethod, setOrderMethod] = useState<OrderMethod>('williams');
+  const [setIds, setSetIds] = useState<string[]>([]);
+  const [manualSet, setManualSet] = useState<Product[] | null>(null);
   const [draftPanelistIds, setDraftPanelistIds] = useState<string[]>([]);
   const [newAttribute, setNewAttribute] = useState('');
   const [showSuccess, setShowSuccess] = useState(false);
@@ -216,12 +221,13 @@ export function AdminConfig({
   // React's render-phase "adjust state on change" pattern — no effect needed,
   // and unlike the old effect a products refetch no longer clobbers edits.
   const [attrSeedProduct, setAttrSeedProduct] = useState<string | null>(null);
-  if (selectedProduct !== attrSeedProduct) {
+  if (selectedProduct !== attrSeedProduct && (!selectedProduct || products.some(p => p.id === selectedProduct))) {
     setAttrSeedProduct(selectedProduct);
     if (selectedProduct) {
       const product = products.find(p => p.id === selectedProduct);
       setCustomAttributes(product?.customAttributes || getDefaultCataAttributes(product?.category ?? ''));
       setSurveySections(product?.surveySections ?? DEFAULT_SURVEY_SECTIONS);
+      setOrderMethod(designOf(product)?.method ?? 'williams');
       setDraftPanelistIds(product?.assignedPanelistIds ?? []);
     }
   }
@@ -256,7 +262,8 @@ export function AdminConfig({
     && !products.some(product => product.sourceImportBatchId === batch.id),
   );
   const batchSurveySetup = importBatches.find(batch => batch.id === batchSurveySetupId) ?? null;
-  const batchSurveyProducts = products.filter(product => product.sourceImportBatchId === batchSurveySetupId);
+  const batchSurveyProducts = products.filter(product => product.sourceImportBatchId === batchSurveySetupId && !!product.sourceSampleId && !product.isMultiSample && !product.isCalibration)
+    .sort((a,b) => a.sourceSampleId!.localeCompare(b.sourceSampleId!, 'en', {numeric:true}));
 
   const allStudySummaries = useMemo(() => buildStudySummaries({
     products,
@@ -285,6 +292,11 @@ export function AdminConfig({
     if (subCategory && product.category !== subCategory) return false;
     return true;
   });
+  const draftSingles = scopedStudySummaries.flatMap(study => {
+    const p = products.find(p => p.id === study.id);
+    return p && p.status === 'draft' && !p.isMultiSample && !p.isCalibration ? [p] : [];
+  });
+  const selectedSingles = setIds.flatMap(id => draftSingles.filter(p => p.id === id));
   const filteredStudies = scopedStudySummaries
     .filter(study => filterStatus === 'all' ? study.status !== 'archived' : study.status === filterStatus)
     .filter(study => filterType === 'all' || study.type === filterType)
@@ -489,9 +501,17 @@ export function AdminConfig({
 
   // ── Attribute handlers ────────────────────────────────────────────────────────
 
+  const trianglePlan = (p: Product, ids: string[]) => {
+    if (!p.isMultiSample || p.samples?.length !== 3) return undefined;
+    if (p.status === 'draft') return makeDesign(p.id, 3, ids, orderMethod);
+    return designOf(p);
+  };
+
   const persistSelectedProductConfiguration = async (panelistIds: string[]) => {
-    if (!selectedProduct) throw new Error('Select a study before saving.');
-    await updateProductMutation.mutateAsync({ id: selectedProduct, updates: { customAttributes, surveySections } });
+    if (!selectedProduct || !selectedProductRecord) throw new Error('Select a study before saving.');
+    const plan = trianglePlan(selectedProductRecord, panelistIds);
+    const samples = plan && selectedProductRecord.status === 'draft' ? withTriangleDesign(selectedProductRecord, plan) : undefined;
+    await updateProductMutation.mutateAsync({ id: selectedProduct, updates: { customAttributes, surveySections, samples } });
     await updateProductAssignmentsMutation.mutateAsync({
       productIds: [selectedProduct],
       assignedPanelistIds: panelistIds,
@@ -737,6 +757,22 @@ export function AdminConfig({
           <p className="mt-1 text-xs leading-5 text-teal-800">Market-facing idea validation: claims, imagery, pricing, and purchase intent.</p>
         </Link>}
       </div>}
+
+      {!isResponsesMode && draftSingles.length > 1 && <details className="rounded-lg border border-slate-200 bg-white p-4 text-sm">
+        <summary className="cursor-pointer font-semibold">Create a tasting set · Williams Latin square</summary>
+        <p className="my-3 text-slate-600">Select two or more draft surveys in the same project. Verify each allergen declaration first. Selection order defines the sample columns.</p>
+        <div className="max-h-56 overflow-auto">
+          {draftSingles.map(p => <label key={p.id} className="flex items-center gap-2 py-2">
+            <input type="checkbox" checked={setIds.includes(p.id)}
+              disabled={!!selectedSingles.length && selectedSingles[0].projectId !== p.projectId}
+              onChange={e => setSetIds(e.target.checked ? [...setIds, p.id] : setIds.filter(id => id !== p.id))} />
+            {p.name} · {servingCode(p)}
+          </label>)}
+        </div>
+        <Button className="mt-3" disabled={selectedSingles.length < 2} onClick={() => setManualSet(selectedSingles)}>Configure {selectedSingles.length} surveys</Button>
+      </details>}
+      {manualSet && <ImportedSurveyBatchConfiguration manual products={manualSet} batchName="Tasting set"
+        onClose={() => setManualSet(null)} onAssigned={() => {setSetIds([]); setManualSet(null); setShowSuccess(true);}} />}
 
       {!isResponsesMode && batchesAwaitingSurveySetup.length > 0 && (
         <section className="rounded-lg border border-blue-200 bg-blue-50 p-4" aria-labelledby="imports-awaiting-surveys-heading">
@@ -1028,6 +1064,20 @@ export function AdminConfig({
 
       <SurveyConfigurationSheet
         product={selectedProductRecord}
+        servingPlan={ids => {
+          const p = selectedProductRecord;
+          if (!p) return null;
+          const plan = p.isMultiSample ? trianglePlan(p, ids) : designOf(p);
+          if (!plan) return p.isMultiSample ? <p className="text-sm">Existing serving order retained.</p> : null;
+          const group = p.isMultiSample ? [p] : products.filter(item => designOf(item)?.group === plan.group)
+            .sort((a,b) => designOf(a)!.index - designOf(b)!.index);
+          const codes = p.isMultiSample ? p.samples!.map(s => s.code) : group.map(servingCode);
+          const roster = p.isMultiSample ? ids : ids.filter(id => group.every(item => item.assignedPanelistIds?.includes(id)));
+          const completed = new Set(roster.filter(id => group.every(item => allResponses.some(r => r.userId === id && r.productId === item.id))));
+          return <ServingPlan design={plan} codes={codes} ids={roster} panelists={activePanelists}
+            completed={p.status !== 'draft' ? completed : undefined} triangle={p.isMultiSample}
+            onChange={p.isMultiSample && p.status === 'draft' ? setOrderMethod : undefined} />;
+        }}
         shipOutProjectId={selectedProjectId}
         panelists={activePanelists}
         standardAttributes={selectedProductStdAttrs}
@@ -1061,6 +1111,7 @@ export function AdminConfig({
 
       {batchSurveySetup && batchSurveyProducts.length > 0 && (
         <ImportedSurveyBatchConfiguration
+          key={batchSurveySetup.id}
           batchName={batchSurveySetup.projectName ?? batchSurveySetup.fileName.replace(/\.csv$/i, '')}
           products={batchSurveyProducts}
           onClose={() => {

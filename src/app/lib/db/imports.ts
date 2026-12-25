@@ -320,11 +320,17 @@ export async function createSurveysForImportBatch(
 
   const { data: existingProducts, error: productsError } = await supabase
     .from('products')
-    .select('id, source_sample_id, name')
+    .select('id, source_sample_id, name, status')
     .eq('source_import_batch_id', input.batchId);
   if (productsError) throw dbError(productsError);
 
-  const existingSampleIds = new Set((existingProducts ?? [])
+  // Retrying an import must never turn a launched survey back into a draft
+  // or change manually created triangle tests linked to the import.
+  const imported = (existingProducts ?? []).filter(p => p.source_sample_id);
+  if (imported.some(p => p.status !== 'draft')) {
+    throw new Error('This import already has launched surveys. Open Studies to review them.');
+  }
+  const existingSampleIds = new Set(imported
     .map(product => product.source_sample_id)
     .filter(Boolean) as string[]);
   const sampleMetaById = new Map<string, {
@@ -353,14 +359,7 @@ export async function createSurveysForImportBatch(
     survey_sections: input.surveySections,
   };
 
-  if ((existingProducts ?? []).length > 0) {
-    const existingIds = (existingProducts ?? []).map(product => product.id);
-    const { error: updateError } = await supabase
-      .from('products')
-      .update(sharedConfiguration)
-      .in('id', existingIds);
-    if (updateError) throw dbError(updateError);
-  }
+  // Preserve existing draft sections and any pending serving plan.
 
   const missingProducts = [...sampleMetaById.values()]
     .filter(sample => !existingSampleIds.has(sample.sampleId))
@@ -384,10 +383,10 @@ export async function createSurveysForImportBatch(
     insertedProducts = data ?? [];
   }
 
-  const existingNames = (existingProducts ?? []).map(product => product.name);
+  const existingNames = imported.map(product => product.name);
   return {
     createdCount: insertedProducts.length,
-    surveyIds: [...(existingProducts ?? []).map(product => product.id), ...insertedProducts.map(product => product.id)],
+    surveyIds: [...imported.map(product => product.id), ...insertedProducts.map(product => product.id)],
     surveyNames: [...existingNames, ...insertedProducts.map(product => product.name)],
   };
 }

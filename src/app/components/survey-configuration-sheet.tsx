@@ -23,6 +23,7 @@ import { validateMultiSampleStudy } from '../lib/studies';
 
 export function SurveyConfigurationSheet({
   product,
+  servingPlan,
   shipOutProjectId,
   panelists,
   standardAttributes,
@@ -45,6 +46,7 @@ export function SurveyConfigurationSheet({
   saving,
 }: {
   product: Product | null;
+  servingPlan?: (ids: string[]) => React.ReactNode;
   shipOutProjectId?: string | null;
   panelists: PanelistInfo[];
   standardAttributes: string[];
@@ -68,7 +70,7 @@ export function SurveyConfigurationSheet({
 }) {
   const target = { productId: product?.id ?? null };
   const { data: declaration } = useSampleAllergenDeclaration(target, Boolean(product));
-  const { data: eligiblePanelists = [], isLoading: eligibilityLoading } = useEligiblePanelists(target, Boolean(product));
+  const { data: eligiblePanelists = [], isLoading: eligibilityLoading, isError: eligibilityError } = useEligiblePanelists(target, Boolean(product));
   const eligibleIds = new Set(eligiblePanelists.map(panelist => panelist.id));
   const safeAssignedIds = assignedPanelistIds.filter(id => eligibleIds.has(id));
   const excludedCount = Math.max(0, panelists.length - eligiblePanelists.length);
@@ -77,6 +79,7 @@ export function SurveyConfigurationSheet({
     : [];
   const launchBlockers = [
     declaration?.status !== 'verified' ? 'Verify the exact-sample allergen declaration.' : null,
+    eligibilityError ? 'Unable to confirm eligible panelists. Refresh and retry.' : null,
     safeAssignedIds.length === 0 ? 'Assign at least one eligible panelist.' : null,
     surveySections.length === 0 ? 'Select at least one questionnaire section.' : null,
     surveySections.includes('cata') && customAttributes.length === 0 ? 'Select at least one CATA attribute.' : null,
@@ -249,7 +252,7 @@ export function SurveyConfigurationSheet({
                 </div>
               </div>
 
-              {eligibilityLoading ? (
+              {eligibilityError ? <p role="alert">Unable to load eligible panelists. Refresh before saving.</p> : eligibilityLoading ? (
                 <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-4 text-sm text-slate-700">Calculating sample eligibility…</p>
               ) : declaration?.status !== 'verified' ? (
                 <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-4 text-sm text-amber-950">Verify the exact-sample declaration above before choosing panelists.</p>
@@ -283,6 +286,8 @@ export function SurveyConfigurationSheet({
               {declaration?.status === 'verified' && <p className="flex items-center gap-1.5 text-xs text-slate-500"><ShieldCheck className="size-3.5 text-emerald-700" aria-hidden />{eligiblePanelists.length} eligible · {excludedCount} excluded by account readiness or sample-safety rules. Excluded panelists are not shown.</p>}
               <EligiblePanelSummary panelists={eligiblePanelists} selectedIds={safeAssignedIds} />
             </section>
+
+            {servingPlan?.(safeAssignedIds)}
 
             <section className="border-t border-slate-200 pt-5" aria-labelledby="ship-outs-heading">
               <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -327,7 +332,7 @@ export function SurveyConfigurationSheet({
             <Button
               variant="outline"
               onClick={() => onSaveAttributes(safeAssignedIds)}
-              disabled={!product || saving || surveySections.length === 0 || (surveySections.includes('cata') && customAttributes.length === 0)}
+              disabled={!product || saving || eligibilityError || eligibilityLoading || surveySections.length === 0 || (surveySections.includes('cata') && customAttributes.length === 0)}
               className="flex-1"
             >
               <Save className="mr-2 size-4" aria-hidden />
@@ -336,7 +341,7 @@ export function SurveyConfigurationSheet({
             <Button
               variant="outline"
               onClick={() => onPreview(safeAssignedIds)}
-              disabled={!product || saving || surveySections.length === 0 || (surveySections.includes('cata') && customAttributes.length === 0)}
+              disabled={!product || saving || eligibilityError || eligibilityLoading || surveySections.length === 0 || (surveySections.includes('cata') && customAttributes.length === 0)}
               className="flex-1"
             >
               <Eye className="mr-2 size-4" aria-hidden />

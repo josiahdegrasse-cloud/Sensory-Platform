@@ -8,6 +8,9 @@ import { useState, useEffect } from 'react';
 import { AlertCircle, CheckCircle2, Clock, ClipboardList } from 'lucide-react';
 import { Alert, AlertDescription } from './ui/alert';
 import { getBlindStudyCategoryLabel, getBlindStudyDisplayName } from '../lib/blind-study';
+import { useServingPosition } from '../lib/use-serving-position';
+import { DEFAULT_SURVEY_SECTIONS, SURVEY_SECTION_LABELS } from '../lib/survey-sections';
+import { PanelistTaskUnavailable } from './panelist-task-state';
 import { useScrollToTop } from '../lib/use-scroll-to-top';
 
 export function QuestionnaireDescription() {
@@ -23,7 +26,9 @@ export function QuestionnaireDescription() {
     fetchProduct(productId).then(p => { setProduct(p); setLoading(false); }).catch(() => setLoading(false));
   }, [productId]);
 
-  if (loading) return <div className="max-w-4xl mx-auto p-8 text-slate-500">Loading…</div>;
+  const serving = useServingPosition(product);
+  if (serving.blocked) return <PanelistTaskUnavailable message={serving.blocked} onBack={() => navigate('/panelist')} />;
+  if (loading || serving.loading) return <div className="max-w-4xl mx-auto p-8 text-slate-500">Loading…</div>;
 
   if (!product) {
     return (
@@ -36,6 +41,14 @@ export function QuestionnaireDescription() {
     );
   }
 
+  const sections = product.surveySections ?? DEFAULT_SURVEY_SECTIONS;
+  const instructions = {
+    cata: 'Select all the attributes you perceive in the sample.',
+    intensity: 'Rate how strongly you perceive the selected attributes on a 1–9 scale.',
+    hedonic: 'Rate how much you like the sample and its individual characteristics.',
+    emotions: 'Rate how strongly you feel each emotion after tasting.',
+    comments: 'Add any other observations about this sample.',
+  };
   const displayName = getBlindStudyDisplayName(product);
   const categoryLabel = getBlindStudyCategoryLabel(product);
 
@@ -47,6 +60,7 @@ export function QuestionnaireDescription() {
           <CardTitle className="text-2xl">Questionnaire Information</CardTitle>
           <div className="space-y-1 text-sm text-slate-700">
             <p><strong>{product.blinded ? 'Sample' : 'Product'}:</strong> {displayName}</p>
+            {serving.position && serving.codes && <p className="font-semibold">Sample {serving.position} of {serving.codes.length} · Match {serving.codes[serving.position - 1]} before tasting</p>}
             <p><strong>Category:</strong> {categoryLabel}</p>
             <p><strong>Your Panelist ID:</strong> {user?.panelistId}</p>
           </div>
@@ -62,52 +76,15 @@ export function QuestionnaireDescription() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-slate-700">
-            You will evaluate <strong>{displayName}</strong> across four key areas.
-            This questionnaire helps us understand the sensory characteristics and consumer appeal of this product.
-          </p>
-
-          <div className="grid gap-4">
-            <div className="flex items-start gap-3 p-4 bg-slate-50 rounded-lg border border-slate-200">
-              <div className="w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center font-bold flex-shrink-0">1</div>
+          <ol className="grid gap-3">
+            {sections.map((section, index) => <li key={section} className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-800 font-bold text-white">{index + 1}</span>
               <div>
-                <h4 className="font-bold text-slate-900">Flavor & Aroma Attributes (CATA)</h4>
-                <p className="text-sm text-slate-700 mt-1">
-                  Check all flavor and aroma attributes you perceive in the sample. Select as many as apply.
-                </p>
+                <h4 className="font-semibold text-slate-900">{SURVEY_SECTION_LABELS[section]}</h4>
+                <p className="mt-1 text-sm text-slate-700">{instructions[section]}</p>
               </div>
-            </div>
-
-            <div className="flex items-start gap-3 p-4 bg-slate-50 rounded-lg border border-slate-200">
-              <div className="w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center font-bold flex-shrink-0">2</div>
-              <div>
-                <h4 className="font-bold text-slate-900">Intensity Ratings</h4>
-                <p className="text-sm text-slate-700 mt-1">
-                  Rate the intensity of key attributes on a scale from 1 (not present) to 9 (extremely intense).
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-3 p-4 bg-slate-50 rounded-lg border border-slate-200">
-              <div className="w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center font-bold flex-shrink-0">3</div>
-              <div>
-                <h4 className="font-bold text-slate-900">Hedonic Scores</h4>
-                <p className="text-sm text-slate-700 mt-1">
-                  Rate how much you like or dislike the overall product and specific aspects (appearance, aroma, flavor, texture).
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-3 p-4 bg-slate-50 rounded-lg border border-slate-200">
-              <div className="w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center font-bold flex-shrink-0">4</div>
-              <div>
-                <h4 className="font-bold text-slate-900">Emotional Response</h4>
-                <p className="text-sm text-slate-700 mt-1">
-                  Indicate which emotions you experience when tasting this product, and how strongly you feel them.
-                </p>
-              </div>
-            </div>
-          </div>
+            </li>)}
+          </ol>
         </CardContent>
       </Card>
 
@@ -135,7 +112,7 @@ export function QuestionnaireDescription() {
           <div className="flex items-start gap-2">
             <CheckCircle2 className="size-5 text-emerald-600 flex-shrink-0 mt-0.5" />
             <p className="text-sm text-slate-700">
-              <strong>You can edit your responses</strong> after submission if needed
+              <strong>Review carefully.</strong> A repeat submission records a separate run.
             </p>
           </div>
           <div className="flex items-start gap-2">
@@ -148,7 +125,7 @@ export function QuestionnaireDescription() {
       </Card>
 
       {/* Action Buttons */}
-      <div className="flex gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row">
         <Button
           variant="outline"
           onClick={() => navigate('/panelist')}

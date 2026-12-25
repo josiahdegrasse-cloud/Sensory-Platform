@@ -23,7 +23,7 @@ export interface Product {
   customAttributes?: string[];
   surveySections?: SurveySection[];
   isMultiSample?: boolean;
-  samples?: { id: string; code: string; label: string }[];
+  samples?: { id: string; code: string; label: string; design?: import('../lib/serving-order').ServingDesign }[];
   isCalibration?: boolean;
   referenceScores?: HedonicReferenceScores | null;
   blinded?: boolean;

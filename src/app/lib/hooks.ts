@@ -159,8 +159,8 @@ export function useProducts(enabled = true) {
   return useQuery({ queryKey: queryKeys.products, queryFn: fetchProducts, enabled })
 }
 
-export function useActiveProducts() {
-  return useQuery({ queryKey: queryKeys.activeProducts, queryFn: fetchActiveProducts })
+export function useActiveProducts(enabled = true) {
+  return useQuery({ queryKey: queryKeys.activeProducts, queryFn: fetchActiveProducts, enabled, staleTime: 0 })
 }
 
 export function usePanelistKits(productId: string | undefined) {

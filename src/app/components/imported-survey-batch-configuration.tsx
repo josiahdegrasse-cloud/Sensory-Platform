@@ -1,7 +1,11 @@
+import { ServingPlan } from './serving-plan';
+import { makeDesign, servingCode, type OrderMethod } from '../lib/serving-order';
 import { useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ClipboardList, Send, ShieldCheck, Users } from 'lucide-react';
 import { getDefaultCataAttributes, type Product } from '../data/survey-domain';
-import { notifyPanelistsOfSurveys } from '../lib/database';
+import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../lib/hooks';
+import { activateTastingSet, notifyPanelistsOfSurveys } from '../lib/database';
 import { launchSurveyBatch } from '../lib/launch-survey-batch';
 import { DEFAULT_SURVEY_SECTIONS, SURVEY_SECTION_IDS, SURVEY_SECTION_LABELS, toggleSurveySection, type SurveySection } from '../lib/survey-sections';
 import {
@@ -20,15 +24,21 @@ import { Label } from './ui/label';
 
 export function ImportedSurveyBatchConfiguration({
   batchName,
-  products,
+  products: input,
+  manual = false,
   onClose,
   onAssigned,
 }: {
   batchName: string;
   products: Product[];
+  manual?: boolean;
   onClose: () => void;
   onAssigned: () => void;
 }) {
+  // Freeze the treatment-to-column mapping across query refreshes and partial retries.
+  const [products] = useState(() => input);
+  const [group] = useState(() => crypto.randomUUID());
+  const [method, setMethod] = useState<OrderMethod>('williams');
   const productIds = products.map(product => product.id);
   const [step, setStep] = useState(0);
   const [sections, setSections] = useState<SurveySection[]>(products[0]?.surveySections ?? DEFAULT_SURVEY_SECTIONS);
@@ -36,6 +46,7 @@ export function ImportedSurveyBatchConfiguration({
   const sending = useRef(false);
   const sentIds = useRef(new Set<string>());
   const [sentCount, setSentCount] = useState(0);
+  const queryClient = useQueryClient();
   const updateProduct = useUpdateProduct();
   const steps = ['Sections', 'Allergens', 'Panelists', 'Review', 'Send'];
   const [isEditingAllergens, setIsEditingAllergens] = useState(false);
@@ -51,9 +62,12 @@ export function ImportedSurveyBatchConfiguration({
   const eligiblePanelists = eligibleQuery.data ?? [];
   const eligibleIds = new Set(eligiblePanelists.map(panelist => panelist.id));
   const safeSelectedIds = selectedPanelistIds.filter(id => eligibleIds.has(id));
+  const codes = products.map(servingCode);
+  const design = products.length > 1 ? makeDesign(group, products.length, safeSelectedIds, method) : undefined;
+  const distinct = !design || (!codes.includes('') && new Set(codes).size === codes.length);
   const missingAttributes = sections.includes('cata') && products.some(product => (product.customAttributes ?? getDefaultCataAttributes(product.category)).length === 0);
   const sectionsReady = sections.length > 0 && !missingAttributes;
-  const panelReady = allVerified && !eligibleQuery.isFetching && !eligibleQuery.isError && safeSelectedIds.length > 0;
+  const panelReady = distinct && allVerified && !eligibleQuery.isFetching && !eligibleQuery.isError && safeSelectedIds.length > 0;
   const canContinue = step === 0 ? sectionsReady : step === 1 ? allVerified : sectionsReady && panelReady;
 
   const assignAll = async () => {
@@ -82,12 +96,14 @@ export function ImportedSurveyBatchConfiguration({
         throw new Error('Allergen verification or panelist eligibility changed. Go back and review the selection.');
       }
       await launchSurveyBatch({
-        products, sections, panelistIds: safeSelectedIds, sentIds: sentIds.current,
+        products, design, activateSet: activateTastingSet, sections, panelistIds: safeSelectedIds, sentIds: sentIds.current,
         update: (id, updates) => updateProduct.mutateAsync({ id, updates }),
         assign: (ids, panelistIds) => assignPanelists.mutateAsync({ productIds: ids, assignedPanelistIds: panelistIds }),
         onActivated: setSentCount,
       });
-      void notifyPanelistsOfSurveys(safeSelectedIds, products.map(product => product.name));
+      void queryClient.invalidateQueries({queryKey: queryKeys.products});
+      void queryClient.invalidateQueries({queryKey: queryKeys.activeProducts});
+      void notifyPanelistsOfSurveys(safeSelectedIds, products.map(product => product.blinded ? 'Sample ' + product.blindCode : product.name));
       onAssigned();
     } catch (caught) {
       const detail = caught instanceof Error ? caught.message : 'Unable to send the surveys.';
@@ -102,7 +118,7 @@ export function ImportedSurveyBatchConfiguration({
     <Dialog open onOpenChange={open => !open && !isSending && onClose()}>
       <DialogContent className="h-[min(94vh,960px)] w-[calc(100vw-2rem)] max-w-6xl grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-6xl">
         <DialogHeader className="border-b border-slate-200 px-6 py-5">
-          <DialogTitle>Configure all imported surveys</DialogTitle>
+          <DialogTitle>{manual ? 'Configure a tasting set' : 'Configure all imported surveys'}</DialogTitle>
           <DialogDescription className="text-slate-600">
             {batchName} · {products.length} survey{products.length === 1 ? '' : 's'}. Step {step + 1} of {steps.length}: {steps[step]}.
           </DialogDescription>
@@ -123,9 +139,11 @@ export function ImportedSurveyBatchConfiguration({
             {missingAttributes && <p role="alert" className="text-sm text-amber-800">A survey has no CATA attributes. Configure its attributes individually or deselect CATA.</p>}
           </section>}
 
-          <section hidden={step !== 1} aria-labelledby="batch-allergens-heading">
-            <h2 id="batch-allergens-heading" className="sr-only">Shared allergen declaration</h2>
-            <BatchSampleAllergenDeclarationEditor productIds={productIds} sampleName={batchName} onEditingChange={setIsEditingAllergens} />
+          <section hidden={step !== 1} aria-label="Allergen declarations">
+            {manual ? <div className="space-y-3">
+              <p>Verify the exact declaration for each sample in its individual study before continuing.</p>
+              {products.map(p => <p key={p.id}>{p.name} · {verifiedIds.has(p.id) ? 'Verified' : 'Verification needed'}</p>)}
+            </div> : <BatchSampleAllergenDeclarationEditor productIds={productIds} sampleName={batchName} onEditingChange={setIsEditingAllergens} />}
           </section>
 
           <section hidden={step !== 2} aria-labelledby="batch-panel-heading">
@@ -176,6 +194,11 @@ export function ImportedSurveyBatchConfiguration({
             )}
             {allVerified && <div className="mt-4"><EligiblePanelSummary panelists={eligiblePanelists} selectedIds={safeSelectedIds} /></div>}
           </section>
+
+          {design && (step === 2 || step === 3 || step === 4) && (
+            <ServingPlan design={design} ids={safeSelectedIds} panelists={eligiblePanelists}
+              codes={codes} onChange={step === 2 ? setMethod : undefined} />
+          )}
 
           {step === 3 && <section className="space-y-6" aria-labelledby="batch-review-heading">
             <div>

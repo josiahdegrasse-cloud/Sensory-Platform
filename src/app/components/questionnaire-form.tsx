@@ -13,6 +13,7 @@ import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Edit2 } from 'luc
 import { Alert, AlertDescription } from './ui/alert';
 import { AttributeTooltip } from './attribute-tooltip';
 import { getBlindStudyDisplayName } from '../lib/blind-study';
+import { useServingPosition } from '../lib/use-serving-position';
 import { useScrollToTop } from '../lib/use-scroll-to-top';
 import { queryClient } from '../lib/query-client';
 import { queryKeys } from '../lib/hooks';
@@ -53,6 +54,7 @@ export function QuestionnaireForm() {
   useScrollToTop(productId);
 
   const [product, setProduct] = useState<Product | null>(null);
+  const serving = useServingPosition(product);
   const [productLoading, setProductLoading] = useState(true);
   const [productError, setProductError] = useState('');
   const [responseCheckLoading, setResponseCheckLoading] = useState(true);
@@ -226,8 +228,8 @@ export function QuestionnaireForm() {
           : {},
         emotionalProfile: completedEmotionalProfile,
         comments: configuredSections.includes('comments') ? formData.comments : '',
-        sampleCode: product?.blinded ? product.blindCode ?? undefined : undefined,
-        presentationOrder: product?.blinded && product.blindCode ? [product.blindCode] : undefined,
+        sampleCode: serving.position ? serving.codes?.[serving.position - 1] : product?.blinded ? product.blindCode ?? undefined : undefined,
+        presentationOrder: serving.codes ?? (product?.blinded && product.blindCode ? [product.blindCode] : undefined),
       });
       const kitToken = sessionStorage.getItem(`panelist_kit_token_${productId}`);
       const manualCode = sessionStorage.getItem(`panelist_kit_manual_code_${productId}`);
@@ -276,7 +278,8 @@ export function QuestionnaireForm() {
     },
   });
 
-  if (productLoading) {
+  if (!submitted && serving.blocked) return <PanelistTaskUnavailable message={serving.blocked} onBack={() => navigate('/panelist')} />;
+  if (productLoading || serving.loading) {
     return <PanelistTaskLoading message="Loading your tasting task…" />;
   }
 
@@ -296,10 +299,12 @@ export function QuestionnaireForm() {
         <Card className="border border-slate-200 bg-white">
           <CardHeader>
             <CardTitle className="text-2xl">Before You Begin: {displayName}</CardTitle>
+            {serving.position && serving.codes && <p className="font-semibold">Sample {serving.position} of {serving.codes.length} · Find {serving.codes[serving.position - 1]}</p>}
             <p className="text-slate-700 mt-1">A quick guide to the scales you'll use in this evaluation</p>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {configuredSections.includes('comments') && <p className="rounded-lg border bg-slate-50 p-4 text-sm">Add any observations in the comments section.</p>}
               {configuredSections.includes('cata') && <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
                 <div className="font-bold text-slate-900 mb-2">Step 1 — Flavor Attributes</div>
                 <p className="text-sm text-slate-700 mb-3">Check every attribute you can perceive in the sample. There are no right or wrong answers.</p>
@@ -411,6 +416,7 @@ export function QuestionnaireForm() {
             <div>
               <CardTitle className="text-2xl">Product Evaluation</CardTitle>
               <div className="space-y-1 text-sm text-slate-700 mt-2">
+                {serving.position && serving.codes && <p className="font-semibold">Sample {serving.position} of {serving.codes.length} · {serving.codes[serving.position - 1]}</p>}
                 <p><strong>{product.blinded ? 'Sample' : 'Product'}:</strong> {displayName}</p>
                 <p><strong>Your ID:</strong> {user?.panelistId}</p>
               </div>
@@ -544,7 +550,7 @@ export function QuestionnaireForm() {
                       aria-valuetext={value === undefined ? `${attr}: not answered` : `${attr}: ${value} out of 9`}
                       className="w-full h-2 rounded-lg appearance-none cursor-pointer accent-slate-700"
                     />
-                    <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} />
+                    <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} label={attr} selected={value} onSelect={score => handleIntensityChange(attr, score)} />
                     <div className="flex justify-between text-xs text-slate-500">
                       <span>Not present</span>
                       <span>Moderate</span>
@@ -597,7 +603,7 @@ export function QuestionnaireForm() {
                     aria-valuetext={value === undefined ? `${aspect}: not answered` : `${aspect}: ${value} out of 9`}
                     className="w-full h-2 rounded-lg appearance-none cursor-pointer accent-slate-700"
                   />
-                  <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} />
+                  <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} label={aspect} selected={value} onSelect={score => handleHedonicChange(aspect, score)} />
                   <div className="flex justify-between text-xs text-slate-500">
                     <span>Dislike extremely</span>
                     <span>Neither</span>
@@ -658,7 +664,7 @@ export function QuestionnaireForm() {
                         aria-valuetext={value === undefined ? `${emotion}: not answered` : `${emotion}: ${value} out of 9`}
                         className="w-full h-1.5 rounded-lg appearance-none cursor-pointer accent-emerald-600"
                       />
-                      <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} />
+                      <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} label={emotion} selected={value} onSelect={score => handleEmotionChange(emotion, score)} />
                     </div>;
                   })}
                 </div>
@@ -695,7 +701,7 @@ export function QuestionnaireForm() {
                         aria-valuetext={value === undefined ? `${emotion}: not answered` : `${emotion}: ${value} out of 9`}
                         className="w-full h-1.5 rounded-lg appearance-none cursor-pointer accent-rose-600"
                       />
-                      <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} />
+                      <RangeScaleTicks min={SLIDER_MIN} max={SLIDER_MAX} label={emotion} selected={value} onSelect={score => handleEmotionChange(emotion, score)} />
                       <div className="flex justify-between text-xs text-slate-500">
                         <span>Not at all</span><span>Very strongly</span>
                       </div>
@@ -879,7 +885,7 @@ export function QuestionnaireForm() {
               <Alert className="border-amber-300 bg-amber-50">
                 <AlertCircle className="size-4" />
                 <AlertDescription>
-                  <strong>Are your responses accurate?</strong> Once submitted, you can still edit your response later if needed.
+                  <strong>Are your responses accurate?</strong> A repeat submission records a separate run.
                 </AlertDescription>
               </Alert>
               {submitError && (

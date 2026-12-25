@@ -106,3 +106,37 @@ test('unknown routes fall back to the sign-in shell when unauthenticated', async
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('panelists can open box signup without requesting company access', async ({ page }) => {
+  // All writes intercepted. No account, real pass or email is used.
+  let attempts = 0;
+  await page.route('**/rest/v1/rpc/get_public_workspace_config', route =>
+    route.fulfill({ json: [{workspace_name: 'Test kitchen', allow_self_signup: false}] }));
+  await page.route('**/rest/v1/rpc/get_panelist_kit_by_manual_code', route =>
+    route.fulfill({ json: [{kit_code:'KIT-001', org_id:'test-org', product_name:'Coded tasting',
+      assigned_product_count:4, calculated_status:'generated', sample_code:'123'}] }));
+  await page.route('**/auth/v1/signup**', route => {
+    attempts++;
+    return route.fulfill({json: {id:'test-account',email:'taste@example.invalid'}});
+  });
+  await page.goto('/');
+  await expect(page.getByText('Request company workspace access')).toHaveCount(0);
+  await page.getByRole('link', { name: 'enter your box code' }).click();
+  await page.getByLabel('Box code').fill('NFI-8F2K1A3B');
+  await page.getByRole('button',{name:'Find my box'}).click();
+  await expect(page.getByRole('heading',{name:'Create your panelist account'})).toBeVisible();
+  const submit = page.getByRole('button',{name:'Create account and claim box'});
+  await expect(submit).toBeDisabled();
+  await page.getByLabel('Full name').fill('Test Taster');
+  await page.getByLabel('Email',{exact:true}).fill('taste@example.invalid');
+  await page.getByLabel('Password',{exact:true}).fill('lowercase');
+  await page.getByRole('checkbox').check();
+  await submit.click();
+  await expect(page.getByText(/Password must include at least one uppercase/)).toBeVisible();
+  expect(attempts).toBe(0);
+  await page.getByLabel('Password',{exact:true}).fill('Example12345');
+  await submit.click();
+  await expect(page.getByText(/Check your email to confirm/)).toBeVisible();
+  expect(attempts).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
