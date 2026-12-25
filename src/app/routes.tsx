@@ -1,3 +1,4 @@
+import { conceptSurveysVisible, generationVisible } from './lib/generation-ui';
 import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate } from "react-router";
 import { MainLayout } from "./components/main-layout";
@@ -104,11 +105,11 @@ export const router = createBrowserRouter([
           { path: "admin", element: <AdminConfig mode="admin" /> },
           { path: "responses", element: <Navigate to="/admin" replace /> },
           { path: "settings", Component: AdminSettings },
-          { path: "concept-testing", element: <LegacyWorkflowRoute><ConceptTesting /></LegacyWorkflowRoute> },
-          { path: "reports", element: <LegacyWorkflowRoute><ReportsPage /></LegacyWorkflowRoute> },
+          { path: "concept-testing", element: !generationVisible ? <Navigate to="/" replace /> : <LegacyWorkflowRoute><ConceptTesting /></LegacyWorkflowRoute> },
+          { path: "reports", element: !generationVisible ? <Navigate to="/" replace /> : <LegacyWorkflowRoute><ReportsPage /></LegacyWorkflowRoute> },
           { path: "literature", Component: LiteratureLibraryPage },
-          { path: "report", element: <LegacyWorkflowRoute><CommercializationReportPage /></LegacyWorkflowRoute> },
-          { path: "commercialization-report", element: <LegacyWorkflowRoute><CommercializationReportPage /></LegacyWorkflowRoute> },
+          { path: "report", element: !generationVisible ? <Navigate to="/" replace /> : <LegacyWorkflowRoute><CommercializationReportPage /></LegacyWorkflowRoute> },
+          { path: "commercialization-report", element: !generationVisible ? <Navigate to="/" replace /> : <LegacyWorkflowRoute><CommercializationReportPage /></LegacyWorkflowRoute> },
         ],
       },
       {
@@ -129,7 +130,7 @@ export const router = createBrowserRouter([
           </Suspense>
         ),
         children: [
-          { path: "concept-survey/:conceptId", Component: ConceptSurvey },
+          { path: "concept-survey/:conceptId", element: conceptSurveysVisible ? <ConceptSurvey /> : <Navigate to="/" replace /> },
           { path: "questionnaire-info/:productId", Component: QuestionnaireDescription },
           { path: "questionnaire/:productId", Component: QuestionnaireForm },
           { path: "multi-sample-info/:productId", Component: MultiSampleDescription },

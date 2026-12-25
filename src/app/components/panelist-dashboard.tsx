@@ -1,3 +1,4 @@
+import { conceptSurveysVisible } from '../lib/generation-ui';
 import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
@@ -17,8 +18,8 @@ export function PanelistDashboard() {
   const userId = user?.id ?? ''
   const { data: products = [], isLoading: productsLoading, isError: productsError } = useActiveProducts()
   const { data: userResponses = [], isLoading: responsesLoading, isError: responsesError } = useUserResponses(userId)
-  const { data: conceptTests = [], isLoading: conceptsLoading, isError: conceptsError } = useConceptTestsForPanelist(userId)
-  const { data: conceptResponses = [], isLoading: conceptResponsesLoading, isError: conceptResponsesError } = useConceptResponses(userId)
+  const { data: conceptTests = [], isLoading: conceptsLoading, isError: conceptsError } = useConceptTestsForPanelist(conceptSurveysVisible ? userId : '')
+  const { data: conceptResponses = [], isLoading: conceptResponsesLoading, isError: conceptResponsesError } = useConceptResponses(conceptSurveysVisible ? userId : '')
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const loading = productsLoading || responsesLoading || conceptsLoading || conceptResponsesLoading
@@ -31,9 +32,9 @@ export function PanelistDashboard() {
   const availableProducts = assignedProducts.filter(p => !completedProductIds.has(p.id) && p.status !== 'completed');
   const completedProductsList = assignedProducts.filter(p => completedProductIds.has(p.id));
 
-  const completedConceptIds = new Set(conceptResponses.map(r => r.conceptTestId));
-  const availableConceptTests = conceptTests.filter(t => !completedConceptIds.has(t.id));
-  const completedConceptTests = conceptTests.filter(t => completedConceptIds.has(t.id));
+  const completedConceptIds = new Set(conceptSurveysVisible ? conceptResponses.map(r => r.conceptTestId) : []);
+  const availableConceptTests = conceptSurveysVisible ? conceptTests.filter(t => !completedConceptIds.has(t.id)) : [];
+  const completedConceptTests = conceptSurveysVisible ? conceptTests.filter(t => completedConceptIds.has(t.id)) : [];
 
   useEffect(() => {
     const nextClosure = completedProductsList.reduce<number | null>((earliest, product) => {
@@ -62,6 +63,7 @@ export function PanelistDashboard() {
           <span className="text-slate-500">{completedProductIds.size + completedConceptIds.size} completed</span>
         </div>
       </header>
+
 
       {fetchError && (
         <Alert variant="destructive">
