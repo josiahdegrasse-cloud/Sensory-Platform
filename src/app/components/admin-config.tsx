@@ -1087,6 +1087,7 @@ export function AdminConfig({
       {/* ── Panelists tab ── */}
       {activeTab === 'panelists' && <>
 
+      <Button variant="outline" asChild><Link to="/screening">Open panel screening</Link></Button>
       <PanelistInviteForm />
 
       {panelists.length === 0 ? (

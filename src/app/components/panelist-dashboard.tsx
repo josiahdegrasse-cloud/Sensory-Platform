@@ -1,4 +1,5 @@
 import { conceptSurveysVisible } from '../lib/generation-ui';
+import { ScreeningInbox, useScreeningInbox } from './screening/participant';
 import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
@@ -15,6 +16,7 @@ import { firstResponseTimestamp, responseRepeatWindow } from '../lib/response-re
 
 export function PanelistDashboard() {
   const { user } = useAuth();
+  const screening = useScreeningInbox()
   const userId = user?.id ?? ''
   const { data: products = [], isLoading: productsLoading, isError: productsError } = useActiveProducts()
   const { data: userResponses = [], isLoading: responsesLoading, isError: responsesError } = useUserResponses(userId)
@@ -64,6 +66,8 @@ export function PanelistDashboard() {
         </div>
       </header>
 
+      <ScreeningInbox data={screening.data} />
+      {screening.error && <Link className="block text-sm underline" to="/panelist/screening">Check screening availability</Link>}
 
       {fetchError && (
         <Alert variant="destructive">
@@ -299,7 +303,7 @@ export function PanelistDashboard() {
       )}
 
       {/* Empty State */}
-      {!loading && !fetchError && availableProducts.length === 0 && completedProductsList.length === 0 && availableConceptTests.length === 0 && completedConceptTests.length === 0 && (
+      {!loading && !screening.isLoading && (!screening.data || screening.data.status === 'erased') && !fetchError && availableProducts.length === 0 && completedProductsList.length === 0 && availableConceptTests.length === 0 && completedConceptTests.length === 0 && (
         <Card className="bg-slate-50">
           <CardContent className="pt-12 pb-12 text-center">
             <ClipboardList className="size-16 text-slate-500 mx-auto mb-4" />

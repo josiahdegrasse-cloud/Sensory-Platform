@@ -7,6 +7,8 @@ import { AdminSettings } from "./components/admin-settings";
 import { RouteErrorBoundary } from "./components/route-error-boundary";
 import { LegacyWorkflowRoute } from "./components/legacy-workflow-route";
 
+const ResearcherScreening = lazy(() => import('./components/screening/researcher'));
+const ParticipantScreening = lazy(() => import('./components/screening/participant'));
 const OverviewDashboard = lazy(() => import("./components/overview-dashboard").then(m => ({ default: m.OverviewDashboard })));
 const ProjectWorkflowRoute = lazy(() => import("./components/project-workflow-route").then(m => ({ default: m.ProjectWorkflowRoute })));
 const Stage1Instrumental = lazy(() => import("./components/stage1-instrumental").then(m => ({ default: m.Stage1Instrumental })));
@@ -102,6 +104,7 @@ export const router = createBrowserRouter([
           { path: "stage1", element: <LegacyWorkflowRoute><Stage1Instrumental /></LegacyWorkflowRoute> },
           { path: "survey-analysis", element: <LegacyWorkflowRoute><SurveyAnalysis /></LegacyWorkflowRoute> },
           { path: "decision", element: <LegacyWorkflowRoute><Stage4Enhanced /></LegacyWorkflowRoute> },
+          { path: "screening", Component: ResearcherScreening },
           { path: "admin", element: <AdminConfig mode="admin" /> },
           { path: "responses", element: <Navigate to="/admin" replace /> },
           { path: "settings", Component: AdminSettings },
@@ -119,6 +122,7 @@ export const router = createBrowserRouter([
           </Suspense>
         ),
         children: [
+          { path: "panelist/screening", Component: ParticipantScreening },
           { path: "panelist", Component: PanelistDashboard },
           { path: "panelist/profile", Component: PanelistProfileSetupPage },
         ],
